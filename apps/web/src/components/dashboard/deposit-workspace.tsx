@@ -572,10 +572,10 @@ function InrDepositFlow({
 
           <FormField label="Payment proof" required hint="Photo or PDF of the transfer receipt (max 5MB).">
             <ProofUpload onFileSelect={setProofFile} />
-            {proofFile ? (
-              <p className="text-caption text-fg-muted mt-2 truncate">{proofFile.name}</p>
-            ) : null}
           </FormField>
+          {proofFile ? (
+            <p className="text-caption text-fg-muted -mt-3 truncate">{proofFile.name}</p>
+          ) : null}
 
           <FormField label="Notes (optional)">
             <Input
