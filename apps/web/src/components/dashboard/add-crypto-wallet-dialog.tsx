@@ -68,7 +68,6 @@ export function AddCryptoWalletDialog({
   const editing = Boolean(method)
 
   const [network, setNetwork] = useState<UsdtNetworkId>('TRC20')
-  const [label, setLabel] = useState('')
   const [address, setAddress] = useState('')
   const [isDefault, setIsDefault] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -77,7 +76,6 @@ export function AddCryptoWalletDialog({
     if (!open) return
     const details = method?.details ?? {}
     setNetwork(networkFromMethod(method))
-    setLabel(method?.label ?? '')
     setAddress(details.address ?? '')
     setIsDefault(method?.isDefault ?? defaultAsPrimary)
   }, [open, method, defaultAsPrimary])
@@ -95,7 +93,7 @@ export function AddCryptoWalletDialog({
         network,
         address: address.trim(),
       }
-      const nextLabel = label.trim() || defaultUsdtPayoutLabel(network)
+      const nextLabel = defaultUsdtPayoutLabel(network)
 
       if (method) {
         await updateMethod.mutateAsync({
@@ -147,13 +145,6 @@ export function AddCryptoWalletDialog({
                 ))}
               </SelectContent>
             </Select>
-          </FormField>
-          <FormField label="Label (optional)">
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={defaultUsdtPayoutLabel(network)}
-            />
           </FormField>
           <FormField label="Wallet address" required>
             <Input
