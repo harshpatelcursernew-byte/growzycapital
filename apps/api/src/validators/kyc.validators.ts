@@ -58,14 +58,6 @@ const kycBankPayoutSchema = z.object({
     .min(4)
     .max(20)
     .transform((v) => v.toUpperCase()),
-}).superRefine((value, ctx) => {
-  if (value.accountNumber !== value.confirmAccountNumber) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['confirmAccountNumber'],
-      message: 'Account numbers do not match.',
-    })
-  }
 })
 
 const kycCryptoPayoutSchema = z.object({
@@ -74,11 +66,23 @@ const kycCryptoPayoutSchema = z.object({
   address: z.string().trim().min(10).max(120),
 })
 
-/** KYC submit must include either bank account or USDT wallet for future withdrawals. */
-export const kycSubmitSchema = z.discriminatedUnion('payoutChoice', [
-  kycBankPayoutSchema,
-  kycCryptoPayoutSchema,
-])
+/**
+ * KYC submit must include either bank account or USDT wallet for future withdrawals.
+ * Keep union members as plain ZodObject (no .superRefine on arms) — ZodEffects break
+ * discriminatedUnion at module load and crash API startup.
+ */
+export const kycSubmitSchema = z
+  .discriminatedUnion('payoutChoice', [kycBankPayoutSchema, kycCryptoPayoutSchema])
+  .superRefine((value, ctx) => {
+    if (value.payoutChoice !== 'BANK') return
+    if (value.accountNumber !== value.confirmAccountNumber) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['confirmAccountNumber'],
+        message: 'Account numbers do not match.',
+      })
+    }
+  })
 
 export type KycSubmitInput = z.infer<typeof kycSubmitSchema>
 
