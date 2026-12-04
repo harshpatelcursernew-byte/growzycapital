@@ -20,6 +20,7 @@ export type KycUpdateBody = {
   nationality?: string
   addressLine1?: string
   city?: string
+  state?: string
   postalCode?: string
   occupation?: string
   primaryDocumentType?: KycDocumentType
