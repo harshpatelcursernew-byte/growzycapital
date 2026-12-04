@@ -16,6 +16,12 @@ export const lookalikeInvestorUser: Prisma.UserWhereInput = {
   deletedAt: null,
 }
 
+/** Any investor account (real or lookalike) — used by admin deposit/withdrawal consoles. */
+export const adminInvestorUser: Prisma.UserWhereInput = {
+  role: 'USER',
+  deletedAt: null,
+}
+
 export function realDepositWhere(extra: Prisma.DepositWhereInput = {}): Prisma.DepositWhereInput {
   return { AND: [{ user: realInvestorUser }, extra] }
 }
@@ -23,7 +29,6 @@ export function realDepositWhere(extra: Prisma.DepositWhereInput = {}): Prisma.D
 /**
  * INR / bank-transfer deposit markers — method type and/or submission JSON
  * written by createDeposit (rail, inputCurrency, gateway).
- * Note: amountInr is set for USD rails too, so it is NOT a reliable marker.
  */
 export const inrBankDepositWhere: Prisma.DepositWhereInput = {
   OR: [
@@ -35,28 +40,13 @@ export const inrBankDepositWhere: Prisma.DepositWhereInput = {
 }
 
 /**
- * Admin deposit queues: real investors always, plus lookalike INR/bank
- * deposits (any status) so ops can approve UTR/proof and audit history.
- * Also surfaces any lookalike PENDING/UNDER_REVIEW row so a missed marker
- * cannot hide a deposit that still needs manual action.
+ * Admin Deposits console — same visibility as Admin → Users → Deposits:
+ * every non-deleted investor deposit (real + lookalike). Metrics/reports still
+ * use realDepositWhere so lookalike activity does not inflate live KPIs.
  */
 export function adminDepositWhere(extra: Prisma.DepositWhereInput = {}): Prisma.DepositWhereInput {
   return {
-    AND: [
-      {
-        OR: [
-          { user: realInvestorUser },
-          {
-            user: lookalikeInvestorUser,
-            OR: [
-              inrBankDepositWhere,
-              { status: { in: ['PENDING', 'UNDER_REVIEW'] } },
-            ],
-          },
-        ],
-      },
-      extra,
-    ],
+    AND: [{ user: adminInvestorUser }, extra],
   }
 }
 

@@ -550,10 +550,7 @@ export const depositService = {
           }
         : {}),
     }
-    // Reference / name search must find lookalike INR rows even if markers are incomplete.
-    const where = query.q?.trim()
-      ? filters
-      : adminDepositWhere(filters)
+    const where = adminDepositWhere(filters)
 
     const skip = (query.page - 1) * query.limit
     const [items, total] = await Promise.all([
@@ -613,6 +610,8 @@ export const depositService = {
             lastName: true,
             phone: true,
             kycStatus: true,
+            role: true,
+            deletedAt: true,
             createdByAdminId: true,
           },
         },
@@ -620,15 +619,8 @@ export const depositService = {
         queue: true,
       },
     })
-    const isLookalike = Boolean(deposit?.user.createdByAdminId)
-    const isBankRail = isInrBankDeposit({
-      paymentMethodType: deposit?.paymentMethod?.type,
-      submissionDetails: deposit?.submissionDetails,
-    })
-    const actionable =
-      deposit?.status === 'PENDING' || deposit?.status === 'UNDER_REVIEW'
-    // Lookalike: allow INR/bank rails, or any still-actionable queue row.
-    if (!deposit || (isLookalike && !isBankRail && !actionable)) {
+    // Match Admin → Users → Deposits: any investor deposit is viewable.
+    if (!deposit || deposit.user.role !== 'USER' || deposit.user.deletedAt) {
       throw notFound('Deposit not found.')
     }
     const adminProofUrl = `${env.API_URL.replace(/\/$/, '')}/api/v1/admin/deposits/${deposit.id}/proof`
@@ -657,7 +649,12 @@ export const depositService = {
         : {}
     const mapped = mapDeposit(deposit)
     const proofImageUrl = mapped.hasProof ? adminProofUrl : null
-    const { createdByAdminId: _demoFlag, ...publicUser } = deposit.user
+    const {
+      createdByAdminId: _demoFlag,
+      role: _role,
+      deletedAt: _deletedAt,
+      ...publicUser
+    } = deposit.user
     const attribution = await adminUserAttributionService.getForUserId(deposit.userId)
     let reviewedBy: { id: string; email: string; name: string } | null = null
     if (deposit.reviewedById) {
@@ -725,15 +722,17 @@ export const depositService = {
       include: { paymentMethod: { select: { id: true, name: true, type: true } } },
     })
     if (!deposit) throw notFound('Deposit not found.')
+    // Lookalike crypto auto-flow stays hidden from manual review; INR/bank and
+    // any still-open queue row can be approved/rejected from the admin console.
     const lookalike = await isDemoInvestor(deposit.userId)
-    const bankRail = isInrBankDeposit({
-      paymentMethodType: deposit.paymentMethod?.type,
-      submissionDetails: deposit.submissionDetails,
-    })
-    const actionable =
-      deposit.status === 'PENDING' || deposit.status === 'UNDER_REVIEW'
-    if (lookalike && !bankRail && !actionable) {
-      throw notFound('Deposit not found.')
+    if (lookalike) {
+      const bankRail = isInrBankDeposit({
+        paymentMethodType: deposit.paymentMethod?.type,
+        submissionDetails: deposit.submissionDetails,
+      })
+      const actionable =
+        deposit.status === 'PENDING' || deposit.status === 'UNDER_REVIEW'
+      if (!bankRail && !actionable) throw notFound('Deposit not found.')
     }
 
     if (body.decision === 'APPROVE' || body.decision === 'FORCE_COMPLETE') {
