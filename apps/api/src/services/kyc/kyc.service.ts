@@ -365,7 +365,7 @@ export const kycService = {
             },
           }
         : {
-            type: (payout.network === 'BEP20' ? 'USDT_BEP20' : 'USDT_TRC20') as const,
+            type: 'CRYPTO' as const,
             details: {
               coin: 'USDT',
               network: payout.network,

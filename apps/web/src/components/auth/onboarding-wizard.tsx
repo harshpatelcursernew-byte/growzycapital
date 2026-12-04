@@ -46,6 +46,7 @@ import {
 import { usePrefersReducedMotion } from '@/hooks/use-reduced-motion'
 import { useSession } from '@/providers/session-provider'
 import { cn } from '@/lib/cn'
+import { USDT_NETWORKS, USDT_TOKEN, type UsdtNetworkId } from '@/lib/usdt-networks'
 
 const STEPS = [
   { id: 2, label: 'Identity' },
@@ -61,7 +62,6 @@ const ID_TYPES = [
 ] as const
 
 type PayoutChoice = 'BANK' | 'CRYPTO'
-type UsdtNetwork = 'TRC20' | 'BEP20'
 
 /**
  * Investor onboarding + KYC — production API (`/kyc/update`, `/kyc/upload`, `/kyc/submit`).
@@ -85,7 +85,7 @@ export function OnboardingWizard() {
   const [accountNumber, setAccountNumber] = useState('')
   const [confirmAccountNumber, setConfirmAccountNumber] = useState('')
   const [ifscCode, setIfscCode] = useState('')
-  const [usdtNetwork, setUsdtNetwork] = useState<UsdtNetwork>('TRC20')
+  const [usdtNetwork, setUsdtNetwork] = useState<UsdtNetworkId>('TRC20')
   const [walletAddress, setWalletAddress] = useState('')
   const [successOpen, setSuccessOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -758,17 +758,23 @@ export function OnboardingWizard() {
                   </div>
                 ) : (
                   <div className="space-y-3.5">
+                    <FormField label="Token">
+                      <Input value={USDT_TOKEN} disabled readOnly />
+                    </FormField>
                     <FormField label="Network" required>
                       <Select
                         value={usdtNetwork}
-                        onValueChange={(v) => setUsdtNetwork(v as UsdtNetwork)}
+                        onValueChange={(v) => setUsdtNetwork(v as UsdtNetworkId)}
                       >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="TRC20">USDT · TRC20</SelectItem>
-                          <SelectItem value="BEP20">USDT · BEP20</SelectItem>
+                          {USDT_NETWORKS.map((item) => (
+                            <SelectItem key={item.id} value={item.id}>
+                              {item.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </FormField>

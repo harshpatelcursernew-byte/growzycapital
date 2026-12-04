@@ -70,7 +70,7 @@ const kycBankPayoutSchema = z.object({
 
 const kycCryptoPayoutSchema = z.object({
   payoutChoice: z.literal('CRYPTO'),
-  network: z.enum(['TRC20', 'BEP20']),
+  network: z.enum(['TRC20', 'BEP20', 'ERC20', 'POLYGON', 'SOLANA']),
   address: z.string().trim().min(10).max(120),
 })
 

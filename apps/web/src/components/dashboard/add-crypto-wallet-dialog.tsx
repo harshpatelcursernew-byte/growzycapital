@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { PaymentMethodType, PayoutMethod } from '@meridian/shared'
+import type { PayoutMethod } from '@meridian/shared'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -28,27 +28,26 @@ import {
   useUpdatePayoutMethod,
 } from '@/features/withdrawals/hooks'
 import { ApiError } from '@/lib/api-client'
-
-type CryptoPayoutType = Extract<
-  PaymentMethodType,
-  'USDT_TRC20' | 'USDT_BEP20' | 'BTC' | 'ETH'
->
-
-const CRYPTO_OPTIONS: { type: CryptoPayoutType; label: string; coin: string; network: string }[] = [
-  { type: 'USDT_TRC20', label: 'USDT · TRC20', coin: 'USDT', network: 'TRC20' },
-  { type: 'USDT_BEP20', label: 'USDT · BEP20', coin: 'USDT', network: 'BEP20' },
-  { type: 'BTC', label: 'BTC', coin: 'BTC', network: 'BTC' },
-  { type: 'ETH', label: 'ETH', coin: 'ETH', network: 'ETH' },
-]
-
-function metaFor(type: CryptoPayoutType) {
-  return CRYPTO_OPTIONS.find((o) => o.type === type) ?? CRYPTO_OPTIONS[0]!
-}
+import {
+  USDT_NETWORKS,
+  USDT_TOKEN,
+  defaultUsdtPayoutLabel,
+  isUsdtNetworkId,
+  type UsdtNetworkId,
+} from '@/lib/usdt-networks'
 
 function errorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
   return 'Could not save wallet'
+}
+
+function networkFromMethod(method?: PayoutMethod | null): UsdtNetworkId {
+  const fromDetails = method?.details?.network?.toUpperCase()
+  if (fromDetails && isUsdtNetworkId(fromDetails)) return fromDetails
+  if (method?.type === 'USDT_BEP20') return 'BEP20'
+  if (method?.type === 'USDT_TRC20') return 'TRC20'
+  return 'TRC20'
 }
 
 type AddCryptoWalletDialogProps = {
@@ -68,7 +67,7 @@ export function AddCryptoWalletDialog({
   const updateMethod = useUpdatePayoutMethod()
   const editing = Boolean(method)
 
-  const [cryptoType, setCryptoType] = useState<CryptoPayoutType>('USDT_TRC20')
+  const [network, setNetwork] = useState<UsdtNetworkId>('TRC20')
   const [label, setLabel] = useState('')
   const [address, setAddress] = useState('')
   const [isDefault, setIsDefault] = useState(false)
@@ -77,10 +76,7 @@ export function AddCryptoWalletDialog({
   useEffect(() => {
     if (!open) return
     const details = method?.details ?? {}
-    const type = (method?.type as CryptoPayoutType | undefined) ?? 'USDT_TRC20'
-    setCryptoType(
-      CRYPTO_OPTIONS.some((o) => o.type === type) ? type : 'USDT_TRC20',
-    )
+    setNetwork(networkFromMethod(method))
     setLabel(method?.label ?? '')
     setAddress(details.address ?? '')
     setIsDefault(method?.isDefault ?? defaultAsPrimary)
@@ -92,15 +88,14 @@ export function AddCryptoWalletDialog({
       return
     }
 
-    const meta = metaFor(cryptoType)
     setBusy(true)
     try {
       const details = {
-        coin: meta.coin,
-        network: meta.network,
+        coin: USDT_TOKEN,
+        network,
         address: address.trim(),
       }
-      const nextLabel = label.trim() || `${meta.coin} ${meta.network}`
+      const nextLabel = label.trim() || defaultUsdtPayoutLabel(network)
 
       if (method) {
         await updateMethod.mutateAsync({
@@ -111,7 +106,7 @@ export function AddCryptoWalletDialog({
       } else {
         await createMethod.mutateAsync({
           label: nextLabel,
-          type: cryptoType,
+          type: 'CRYPTO',
           details,
           isDefault,
         })
@@ -131,23 +126,22 @@ export function AddCryptoWalletDialog({
         <DialogHeader>
           <DialogTitle>{editing ? 'Edit crypto wallet' : 'Add crypto wallet'}</DialogTitle>
           <DialogDescription>
-            Saved addresses only — typed destinations are not accepted at withdrawal time.
+            Token is USDT. Choose the network, then paste your wallet address.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3.5">
-          <FormField label="Coin / network" required>
-            <Select
-              value={cryptoType}
-              onValueChange={(v) => setCryptoType(v as CryptoPayoutType)}
-              disabled={editing}
-            >
+          <FormField label="Token">
+            <Input value={USDT_TOKEN} disabled readOnly />
+          </FormField>
+          <FormField label="Network" required>
+            <Select value={network} onValueChange={(v) => setNetwork(v as UsdtNetworkId)}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CRYPTO_OPTIONS.map((item) => (
-                  <SelectItem key={item.type} value={item.type}>
+                {USDT_NETWORKS.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
                     {item.label}
                   </SelectItem>
                 ))}
@@ -158,7 +152,7 @@ export function AddCryptoWalletDialog({
             <Input
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder={`${metaFor(cryptoType).coin} ${metaFor(cryptoType).network}`}
+              placeholder={defaultUsdtPayoutLabel(network)}
             />
           </FormField>
           <FormField label="Wallet address" required>

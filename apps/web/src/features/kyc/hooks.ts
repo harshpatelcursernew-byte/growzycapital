@@ -80,7 +80,7 @@ export type KycSubmitPayoutBody =
     }
   | {
       payoutChoice: 'CRYPTO'
-      network: 'TRC20' | 'BEP20'
+      network: 'TRC20' | 'BEP20' | 'ERC20' | 'POLYGON' | 'SOLANA'
       address: string
     }
 

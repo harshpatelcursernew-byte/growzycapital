@@ -76,7 +76,7 @@ export const requestWithdrawalOtpSchema = z.object({
 
 export const createPayoutMethodSchema = z.object({
   label: z.string().trim().min(2).max(80),
-  type: z.enum(['UPI', 'BANK_TRANSFER', 'USDT_TRC20', 'USDT_BEP20', 'BTC', 'ETH']),
+  type: z.enum(['UPI', 'BANK_TRANSFER', 'CRYPTO', 'USDT_TRC20', 'USDT_BEP20', 'BTC', 'ETH']),
   details: z.record(z.string(), z.string().trim().max(240)),
   isDefault: z.boolean().optional(),
 })

@@ -27,7 +27,10 @@ export type WithdrawalLimits = {
 
 export type CreatePayoutMethodBody = {
   label: string
-  type: Extract<PaymentMethodType, 'UPI' | 'BANK_TRANSFER' | 'USDT_TRC20' | 'USDT_BEP20' | 'BTC' | 'ETH'>
+  type: Extract<
+    PaymentMethodType,
+    'UPI' | 'BANK_TRANSFER' | 'CRYPTO' | 'USDT_TRC20' | 'USDT_BEP20' | 'BTC' | 'ETH'
+  >
   details: Record<string, string>
   isDefault?: boolean
 }
