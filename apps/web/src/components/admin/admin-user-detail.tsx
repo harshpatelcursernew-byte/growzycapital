@@ -987,10 +987,9 @@ export function AdminUserDetailWorkspace() {
             </dl>
             {(kycStatus === 'UNDER_REVIEW' ||
               kycStatus === 'REJECTED' ||
-              kycStatus === 'NEED_MORE_INFO' ||
               kycDocuments.some((d) => d.fileExists === false)) && (
               <div className="flex flex-wrap gap-2">
-                {kycStatus === 'UNDER_REVIEW' || kycStatus === 'NEED_MORE_INFO' ? (
+                {kycStatus === 'UNDER_REVIEW' ? (
                   <Button
                     size="sm"
                     disabled={approveKyc.isPending || kycDocuments.some((d) => d.fileExists === false)}
