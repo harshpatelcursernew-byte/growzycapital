@@ -9,8 +9,37 @@ export const realInvestorUser: Prisma.UserWhereInput = {
   deletedAt: null,
 }
 
+/** Admin-created lookalike / demo investor accounts. */
+export const lookalikeInvestorUser: Prisma.UserWhereInput = {
+  createdByAdminId: { not: null },
+  role: 'USER',
+  deletedAt: null,
+}
+
 export function realDepositWhere(extra: Prisma.DepositWhereInput = {}): Prisma.DepositWhereInput {
   return { AND: [{ user: realInvestorUser }, extra] }
+}
+
+/**
+ * Admin deposit queues: real investors always, plus lookalike bank-transfer
+ * deposits that still need manual UTR/proof review (INR rail testing / ops).
+ */
+export function adminDepositWhere(extra: Prisma.DepositWhereInput = {}): Prisma.DepositWhereInput {
+  return {
+    AND: [
+      {
+        OR: [
+          { user: realInvestorUser },
+          {
+            user: lookalikeInvestorUser,
+            status: { in: ['PENDING', 'UNDER_REVIEW'] },
+            paymentMethod: { type: 'BANK_TRANSFER' },
+          },
+        ],
+      },
+      extra,
+    ],
+  }
 }
 
 export function realWithdrawalWhere(
@@ -37,5 +66,10 @@ export async function isDemoInvestor(userId: string): Promise<boolean> {
     select: { id: true },
   })
   return Boolean(row)
+}
+
+/** Lookalike bank deposits may be reviewed; other lookalike finance stays hidden. */
+export function isManualBankDepositMethod(type: string | null | undefined): boolean {
+  return type === 'BANK_TRANSFER'
 }
 

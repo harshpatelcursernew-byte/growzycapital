@@ -21,7 +21,12 @@ import { ledgerService } from './ledger.service.js'
 import { paymentMethodService } from './payment-method.service.js'
 import { referralService } from './referral.service.js'
 import { DEPOSIT_LOCK_DAYS_DEFAULT, computeFundsUnlockAt } from './currency.service.js'
-import { realDepositWhere, isDemoInvestor } from '../demo-investor.js'
+import {
+  adminDepositWhere,
+  isDemoInvestor,
+  isManualBankDepositMethod,
+  realDepositWhere,
+} from '../demo-investor.js'
 import { adminUserAttributionService } from '../admin-user-attribution.service.js'
 
 type Ctx = { ip?: string | null; userAgent?: string | null }
@@ -198,7 +203,8 @@ export const depositService = {
         })
 
         await ledgerService.adjustPending(tx, wallet.id, amount)
-        if (!demo) {
+        // Lookalike accounts skip crypto/auto queues, but INR bank transfers still need review.
+        if (!demo || method.type === 'BANK_TRANSFER') {
           await tx.approvalQueue.create({
             data: {
               entityType: 'DEPOSIT',
@@ -511,7 +517,7 @@ export const depositService = {
       query.status === 'PENDING' || query.status === 'UNDER_REVIEW'
         ? oxapayAdminOperationalExcludeWhere()
         : {}
-    const where = realDepositWhere({
+    const where = adminDepositWhere({
       ...(query.status ? { status: query.status } : {}),
       ...excludeOpenOxapay,
       ...(query.paymentMethodId ? { paymentMethodId: query.paymentMethodId } : {}),
@@ -611,7 +617,9 @@ export const depositService = {
         queue: true,
       },
     })
-    if (!deposit || deposit.user.createdByAdminId) throw notFound('Deposit not found.')
+    const isLookalike = Boolean(deposit?.user.createdByAdminId)
+    const isBankRail = isManualBankDepositMethod(deposit?.paymentMethod?.type)
+    if (!deposit || (isLookalike && !isBankRail)) throw notFound('Deposit not found.')
     const adminProofUrl = `${env.API_URL.replace(/\/$/, '')}/api/v1/admin/deposits/${deposit.id}/proof`
     let signedFallback: string | null = null
     if (deposit.proofKey && deposit.proofKey.trim()) {
@@ -706,7 +714,10 @@ export const depositService = {
       include: { paymentMethod: { select: { id: true, name: true, type: true } } },
     })
     if (!deposit) throw notFound('Deposit not found.')
-    if (await isDemoInvestor(deposit.userId)) throw notFound('Deposit not found.')
+    const lookalike = await isDemoInvestor(deposit.userId)
+    if (lookalike && !isManualBankDepositMethod(deposit.paymentMethod?.type)) {
+      throw notFound('Deposit not found.')
+    }
 
     if (body.decision === 'APPROVE' || body.decision === 'FORCE_COMPLETE') {
       // FORCE_COMPLETE uses the same status gate as APPROVE — never credit cancelled/rejected rows.
