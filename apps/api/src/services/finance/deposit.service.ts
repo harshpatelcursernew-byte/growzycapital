@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { DepositStatus } from '@prisma/client'
+import type { DepositStatus, Prisma } from '@prisma/client'
 import { prisma } from '../../database/prisma.js'
 import { env } from '../../config/env.js'
 import { transactionalMailer } from '../../emails/transactional.js'
@@ -24,7 +24,7 @@ import { DEPOSIT_LOCK_DAYS_DEFAULT, computeFundsUnlockAt } from './currency.serv
 import {
   adminDepositWhere,
   isDemoInvestor,
-  isManualBankDepositMethod,
+  isInrBankDeposit,
 } from '../demo-investor.js'
 import { adminUserAttributionService } from '../admin-user-attribution.service.js'
 
@@ -516,7 +516,7 @@ export const depositService = {
       query.status === 'PENDING' || query.status === 'UNDER_REVIEW'
         ? oxapayAdminOperationalExcludeWhere()
         : {}
-    const where = adminDepositWhere({
+    const filters: Prisma.DepositWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...excludeOpenOxapay,
       ...(query.paymentMethodId ? { paymentMethodId: query.paymentMethodId } : {}),
@@ -549,7 +549,11 @@ export const depositService = {
             ],
           }
         : {}),
-    })
+    }
+    // Reference / name search must find lookalike INR rows even if markers are incomplete.
+    const where = query.q?.trim()
+      ? filters
+      : adminDepositWhere(filters)
 
     const skip = (query.page - 1) * query.limit
     const [items, total] = await Promise.all([
@@ -617,8 +621,16 @@ export const depositService = {
       },
     })
     const isLookalike = Boolean(deposit?.user.createdByAdminId)
-    const isBankRail = isManualBankDepositMethod(deposit?.paymentMethod?.type)
-    if (!deposit || (isLookalike && !isBankRail)) throw notFound('Deposit not found.')
+    const isBankRail = isInrBankDeposit({
+      paymentMethodType: deposit?.paymentMethod?.type,
+      submissionDetails: deposit?.submissionDetails,
+    })
+    const actionable =
+      deposit?.status === 'PENDING' || deposit?.status === 'UNDER_REVIEW'
+    // Lookalike: allow INR/bank rails, or any still-actionable queue row.
+    if (!deposit || (isLookalike && !isBankRail && !actionable)) {
+      throw notFound('Deposit not found.')
+    }
     const adminProofUrl = `${env.API_URL.replace(/\/$/, '')}/api/v1/admin/deposits/${deposit.id}/proof`
     let signedFallback: string | null = null
     if (deposit.proofKey && deposit.proofKey.trim()) {
@@ -714,7 +726,13 @@ export const depositService = {
     })
     if (!deposit) throw notFound('Deposit not found.')
     const lookalike = await isDemoInvestor(deposit.userId)
-    if (lookalike && !isManualBankDepositMethod(deposit.paymentMethod?.type)) {
+    const bankRail = isInrBankDeposit({
+      paymentMethodType: deposit.paymentMethod?.type,
+      submissionDetails: deposit.submissionDetails,
+    })
+    const actionable =
+      deposit.status === 'PENDING' || deposit.status === 'UNDER_REVIEW'
+    if (lookalike && !bankRail && !actionable) {
       throw notFound('Deposit not found.')
     }
 
