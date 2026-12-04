@@ -46,6 +46,42 @@ export const kycUpsertSchema = z.object({
   primaryDocumentType: kycDocumentTypeSchema.optional(),
 })
 
+const kycBankPayoutSchema = z.object({
+  payoutChoice: z.literal('BANK'),
+  accountHolderName: z.string().trim().min(2).max(120),
+  bankName: z.string().trim().min(2).max(120),
+  accountNumber: z.string().trim().min(6).max(40),
+  confirmAccountNumber: z.string().trim().min(6).max(40),
+  ifscCode: z
+    .string()
+    .trim()
+    .min(4)
+    .max(20)
+    .transform((v) => v.toUpperCase()),
+}).superRefine((value, ctx) => {
+  if (value.accountNumber !== value.confirmAccountNumber) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['confirmAccountNumber'],
+      message: 'Account numbers do not match.',
+    })
+  }
+})
+
+const kycCryptoPayoutSchema = z.object({
+  payoutChoice: z.literal('CRYPTO'),
+  network: z.enum(['TRC20', 'BEP20']),
+  address: z.string().trim().min(10).max(120),
+})
+
+/** KYC submit must include either bank account or USDT wallet for future withdrawals. */
+export const kycSubmitSchema = z.discriminatedUnion('payoutChoice', [
+  kycBankPayoutSchema,
+  kycCryptoPayoutSchema,
+])
+
+export type KycSubmitInput = z.infer<typeof kycSubmitSchema>
+
 export const kycUploadMetaSchema = z.object({
   documentType: kycDocumentTypeSchema,
   side: kycDocumentSideSchema.default('SINGLE'),

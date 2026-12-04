@@ -18,6 +18,7 @@ import {
   getWithdrawalEligibility,
   withdrawalRailMismatchError,
 } from './currency.service.js'
+import { defaultPayoutLabel, normalizePayoutDetails } from './payout-details.js'
 import { realWithdrawalWhere, isDemoInvestor } from '../demo-investor.js'
 import { adminUserAttributionService } from '../admin-user-attribution.service.js'
 
@@ -40,44 +41,6 @@ async function platformWithdrawalBounds() {
 
 function withdrawalRef(): string {
   return `WD-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`
-}
-
-function last4(value: string) {
-  return value.replace(/\s+/g, '').slice(-4).padStart(4, '•')
-}
-
-function normalizePayoutDetails(type: PaymentMethodType, details: Record<string, string>) {
-  if (type === 'BANK_TRANSFER') {
-    const accountHolderName = details.accountHolderName?.trim()
-    const bankName = details.bankName?.trim()
-    const accountNumber = details.accountNumber?.trim()
-    const ifscCode = details.ifscCode?.trim().toUpperCase()
-    if (!accountHolderName || !bankName || !accountNumber || !ifscCode) {
-      throw badRequest('Bank account name, bank name, account number and IFSC are required.')
-    }
-    return {
-      details: { accountHolderName, bankName, accountNumber, ifscCode },
-      maskedDetails: `${bankName} ••••${last4(accountNumber)}`,
-    }
-  }
-
-  if (type === 'UPI') {
-    const upiId = details.upiId?.trim()
-    if (!upiId) throw badRequest('UPI ID is required.')
-    return {
-      details: { upiId },
-      maskedDetails: `UPI ${upiId.replace(/^(.{2}).+(@.+)$/, '$1••••$2')}`,
-    }
-  }
-
-  const coin = (details.coin?.trim() || type.replace(/_.+$/, '')).toUpperCase()
-  const network = (details.network?.trim() || type.replace(/^USDT_/, '')).toUpperCase()
-  const address = details.address?.trim()
-  if (!address) throw badRequest('Wallet address is required.')
-  return {
-    details: { coin, network, address },
-    maskedDetails: `${coin} ${network} ••••${last4(address)}`,
-  }
 }
 
 async function requireActiveInvestor(userId: string) {
@@ -177,6 +140,84 @@ export const withdrawalService = {
       orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
     })
     return methods.map(mapPayoutMethod)
+  },
+
+  /**
+   * Persist bank/crypto payout during KYC submit (before APPROVED).
+   * Upserts one row per type and marks it default.
+   */
+  async saveOnboardingPayoutMethod(
+    userId: string,
+    body: {
+      label?: string
+      type: PaymentMethodType
+      details: Record<string, string>
+    },
+    context: Ctx,
+  ) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true },
+    })
+    if (!user) throw notFound('User not found.')
+    if (user.status !== 'ACTIVE') throw forbidden('Account is not active.')
+
+    const normalized = normalizePayoutDetails(body.type, body.details)
+    const label = (body.label?.trim() || defaultPayoutLabel(body.type, normalized.details)).slice(
+      0,
+      80,
+    )
+
+    const existing = await prisma.payoutMethod.findFirst({
+      where: { userId, type: body.type, deletedAt: null },
+      orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    })
+
+    const saved = await prisma.$transaction(async (tx) => {
+      await tx.payoutMethod.updateMany({
+        where: { userId, deletedAt: null },
+        data: { isDefault: false },
+      })
+      if (existing) {
+        return tx.payoutMethod.update({
+          where: { id: existing.id },
+          data: {
+            label,
+            details: normalized.details,
+            maskedDetails: normalized.maskedDetails,
+            isDefault: true,
+          },
+        })
+      }
+      return tx.payoutMethod.create({
+        data: {
+          userId,
+          label,
+          type: body.type,
+          details: normalized.details,
+          maskedDetails: normalized.maskedDetails,
+          isDefault: true,
+          isVerified: false,
+        },
+      })
+    })
+
+    await auditService.record({
+      actorId: userId,
+      targetUserId: userId,
+      action: existing ? 'payout_method.update' : 'payout_method.create',
+      module: 'finance',
+      newValue: {
+        id: saved.id,
+        type: saved.type,
+        label: saved.label,
+        source: 'kyc_submit',
+      },
+      ip: context.ip,
+      userAgent: context.userAgent,
+    })
+
+    return mapPayoutMethod(saved)
   },
 
   async createPayoutMethod(

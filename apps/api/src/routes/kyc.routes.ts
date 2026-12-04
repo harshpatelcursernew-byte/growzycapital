@@ -6,7 +6,7 @@ import { authenticate } from '../middlewares/authenticate.js'
 import { requirePermission } from '../middlewares/require-permission.js'
 import { validate } from '../middlewares/validate.js'
 import { idParamSchema } from '../validators/admin.validators.js'
-import { kycUpsertSchema } from '../validators/kyc.validators.js'
+import { kycSubmitSchema, kycUpsertSchema } from '../validators/kyc.validators.js'
 
 export const kycRouter = Router()
 
@@ -22,8 +22,18 @@ kycRouter.patch(
   validate(kycUpsertSchema),
   kycController.update,
 )
-kycRouter.post('/submit', requirePermission(PERMISSIONS['kyc.submit']), kycController.submit)
-kycRouter.post('/', requirePermission(PERMISSIONS['kyc.submit']), kycController.submit)
+kycRouter.post(
+  '/submit',
+  requirePermission(PERMISSIONS['kyc.submit']),
+  validate(kycSubmitSchema),
+  kycController.submit,
+)
+kycRouter.post(
+  '/',
+  requirePermission(PERMISSIONS['kyc.submit']),
+  validate(kycSubmitSchema),
+  kycController.submit,
+)
 kycRouter.post(
   '/upload',
   requirePermission(PERMISSIONS['kyc.submit']),

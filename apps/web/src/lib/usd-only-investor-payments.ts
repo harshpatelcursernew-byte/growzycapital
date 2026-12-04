@@ -1,8 +1,8 @@
 /**
- * Withdraw stays crypto-only. Deposit supports INR bank transfer + crypto checkout.
- * Do not mutate payment-method rows in the database for this flag.
+ * Deposit: INR bank + crypto. Withdraw: saved crypto wallets and/or bank accounts
+ * captured at KYC (or updated later in Settings → Payout methods).
  */
-export const USD_ONLY_INVESTOR_PAYMENTS = true
+export const USD_ONLY_INVESTOR_PAYMENTS = false
 
 /** Manual INR bank-transfer deposits (admin bank details + UTR + proof). */
 export const BANK_INR_DEPOSIT_ENABLED = true
@@ -23,10 +23,13 @@ export function isBankDepositPaymentType(type: string): boolean {
   return type === 'BANK_TRANSFER'
 }
 
-/** Crypto-only filter (withdraw / legacy). */
+export function isInvestorWithdrawPaymentType(type: string): boolean {
+  return isUsdInvestorPaymentType(type) || type === 'BANK_TRANSFER'
+}
+
+/** Withdraw destinations: crypto + bank (no UPI). */
 export function filterUsdInvestorPaymentMethods<T extends { type: string }>(methods: T[]): T[] {
-  if (!USD_ONLY_INVESTOR_PAYMENTS) return methods
-  return methods.filter((m) => isUsdInvestorPaymentType(m.type))
+  return methods.filter((m) => isInvestorWithdrawPaymentType(m.type))
 }
 
 /** Investor deposit methods: crypto + active BANK_TRANSFER when INR bank is enabled. */
@@ -65,16 +68,18 @@ export function investorDepositRailCards(): InvestorRailCard[] {
 }
 
 export function investorWithdrawRailCards(): InvestorRailCard[] {
-  const crypto: InvestorRailCard = {
-    id: 'CRYPTO',
-    title: 'Crypto (USDT)',
-    desc: 'USDT, BTC, ETH',
-    soon: false,
-  }
-  if (USD_ONLY_INVESTOR_PAYMENTS) return [crypto]
   return [
-    crypto,
-    { id: 'BANK', title: 'Bank', desc: 'Coming Soon', soon: true },
-    { id: 'UPI', title: 'UPI', desc: 'Coming Soon', soon: true },
+    {
+      id: 'CRYPTO',
+      title: 'Crypto (USDT)',
+      desc: 'Saved USDT / crypto wallet',
+      soon: false,
+    },
+    {
+      id: 'BANK',
+      title: 'Bank transfer',
+      desc: 'Saved INR bank account',
+      soon: false,
+    },
   ]
 }

@@ -50,7 +50,8 @@ import { cn } from '@/lib/cn'
 const STEPS = [
   { id: 2, label: 'Identity' },
   { id: 3, label: 'Documents' },
-  { id: 4, label: 'Review' },
+  { id: 4, label: 'Payout' },
+  { id: 5, label: 'Review' },
 ] as const
 
 const ID_TYPES = [
@@ -58,6 +59,9 @@ const ID_TYPES = [
   { value: 'DRIVING_LICENSE', label: 'Driving license' },
   { value: 'NATIONAL_ID', label: 'National ID' },
 ] as const
+
+type PayoutChoice = 'BANK' | 'CRYPTO'
+type UsdtNetwork = 'TRC20' | 'BEP20'
 
 /**
  * Investor onboarding + KYC — production API (`/kyc/update`, `/kyc/upload`, `/kyc/submit`).
@@ -75,6 +79,14 @@ export function OnboardingWizard() {
   const [front, setFront] = useState<File | null>(null)
   const [back, setBack] = useState<File | null>(null)
   const [selfie, setSelfie] = useState<File | null>(null)
+  const [payoutChoice, setPayoutChoice] = useState<PayoutChoice>('BANK')
+  const [accountHolderName, setAccountHolderName] = useState('')
+  const [bankName, setBankName] = useState('')
+  const [accountNumber, setAccountNumber] = useState('')
+  const [confirmAccountNumber, setConfirmAccountNumber] = useState('')
+  const [ifscCode, setIfscCode] = useState('')
+  const [usdtNetwork, setUsdtNetwork] = useState<UsdtNetwork>('TRC20')
+  const [walletAddress, setWalletAddress] = useState('')
   const [successOpen, setSuccessOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -233,7 +245,7 @@ export function OnboardingWizard() {
     }
   }
 
-  async function onSubmitDocs(values: OnboardingKycInput) {
+  async function onContinueDocuments(values: OnboardingKycInput) {
     setSubmitError(null)
     const frontOk = Boolean(front) || (needsResubmit && hasExistingFront)
     const selfieOk = Boolean(selfie) || (needsResubmit && hasExistingSelfie)
@@ -252,7 +264,6 @@ export function OnboardingWizard() {
     setSubmitting(true)
     setUploadProgress('Saving identity details…')
     try {
-      // Ensure draft exists / is current before uploads (API requires profile first).
       await updateKyc.mutateAsync({
         country: values.country,
         dateOfBirth: values.dateOfBirth,
@@ -303,15 +314,68 @@ export function OnboardingWizard() {
         await Promise.all(uploads)
       }
 
-      setUploadProgress('Submitting for review…')
-      await submitKyc.mutateAsync({})
+      setStep(4)
+    } catch (error) {
+      setSubmitError(
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Could not save documents',
+      )
+    } finally {
+      setUploadProgress(null)
+      setSubmitting(false)
+    }
+  }
+
+  async function onSubmitPayout() {
+    setSubmitError(null)
+    if (payoutChoice === 'BANK') {
+      if (
+        !accountHolderName.trim() ||
+        !bankName.trim() ||
+        !accountNumber.trim() ||
+        !ifscCode.trim()
+      ) {
+        setSubmitError('Complete all bank fields.')
+        return
+      }
+      if (accountNumber.trim() !== confirmAccountNumber.trim()) {
+        setSubmitError('Account numbers do not match.')
+        return
+      }
+    } else if (!walletAddress.trim() || walletAddress.trim().length < 10) {
+      setSubmitError('Enter a valid USDT wallet address.')
+      return
+    }
+
+    setSubmitting(true)
+    setUploadProgress('Submitting for review…')
+    try {
+      const payoutBody =
+        payoutChoice === 'BANK'
+          ? {
+              payoutChoice: 'BANK' as const,
+              accountHolderName: accountHolderName.trim(),
+              bankName: bankName.trim(),
+              accountNumber: accountNumber.trim(),
+              confirmAccountNumber: confirmAccountNumber.trim(),
+              ifscCode: ifscCode.trim().toUpperCase(),
+            }
+          : {
+              payoutChoice: 'CRYPTO' as const,
+              network: usdtNetwork,
+              address: walletAddress.trim(),
+            }
+
+      await submitKyc.mutateAsync(payoutBody)
       submittedRef.current = true
       await clearKycDraft()
       refresh()
       toast.success('KYC submitted', { description: 'Expected review: 24–48 hours.' })
-      setStep(4)
+      setStep(5)
       setSuccessOpen(true)
-      // Stay on confirmation — do not hard-redirect (was causing “sent home” feel on mobile).
     } catch (error) {
       setSubmitError(
         error instanceof ApiError
@@ -345,7 +409,7 @@ export function OnboardingWizard() {
   }
 
   // Pending review belongs in the normal app (banner + locked deposits), not a full-screen gate.
-  if (isKycPendingReview(kycStatus) && !successOpen && step !== 4) {
+  if (isKycPendingReview(kycStatus) && !successOpen && step !== 5) {
     return (
       <AuthCard title="KYC under review" description="Your documents are with compliance.">
         <p className="text-body-sm text-fg-muted">
@@ -438,7 +502,7 @@ export function OnboardingWizard() {
           </Alert>
         ) : null}
 
-        {submitError && step !== 3 ? (
+        {submitError && step === 2 ? (
           <Alert tone="danger" title="Could not continue">
             {submitError}
           </Alert>
@@ -536,13 +600,17 @@ export function OnboardingWizard() {
             ) : null}
 
             {step === 3 ? (
-              <form className="space-y-4" noValidate onSubmit={form.handleSubmit(onSubmitDocs)}>
+              <form
+                className="space-y-4"
+                noValidate
+                onSubmit={form.handleSubmit(onContinueDocuments)}
+              >
                 <p className="text-body-sm font-medium text-fg">Upload documents</p>
                 <p className="text-caption text-fg-subtle">
                   Drag and drop, browse or use your camera. Files upload securely to Growzy Capital for review.
                 </p>
                 {submitError ? (
-                  <Alert tone="danger" title="Could not submit">
+                  <Alert tone="danger" title="Could not continue">
                     {submitError}
                   </Alert>
                 ) : null}
@@ -590,6 +658,147 @@ export function OnboardingWizard() {
                     className="sm:flex-[2]"
                     size="lg"
                     loading={submitting}
+                    loadingText={uploadProgress ?? 'Uploading…'}
+                  >
+                    Continue to payout details
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {step === 4 ? (
+              <form
+                className="space-y-4"
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void onSubmitPayout()
+                }}
+              >
+                <p className="text-body-sm font-medium text-fg">Withdrawal account</p>
+                <p className="text-caption text-fg-subtle">
+                  Add either a bank account or a USDT wallet. Withdrawals use this saved destination.
+                  You can update or add the other type later in Settings → Payout methods.
+                </p>
+                {submitError ? (
+                  <Alert tone="danger" title="Could not submit">
+                    {submitError}
+                  </Alert>
+                ) : null}
+                {uploadProgress ? (
+                  <Alert tone="info" title="Please keep this page open">
+                    {uploadProgress}
+                  </Alert>
+                ) : null}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className={cn(
+                      'rounded-xl border px-3 py-3 text-left text-caption transition',
+                      payoutChoice === 'BANK'
+                        ? 'border-accent bg-accent/10 text-fg'
+                        : 'border-white/[0.08] text-fg-muted hover:border-white/20',
+                    )}
+                    onClick={() => setPayoutChoice('BANK')}
+                  >
+                    <span className="block font-medium text-fg">Bank transfer</span>
+                    <span className="text-fg-subtle">INR account</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(
+                      'rounded-xl border px-3 py-3 text-left text-caption transition',
+                      payoutChoice === 'CRYPTO'
+                        ? 'border-accent bg-accent/10 text-fg'
+                        : 'border-white/[0.08] text-fg-muted hover:border-white/20',
+                    )}
+                    onClick={() => setPayoutChoice('CRYPTO')}
+                  >
+                    <span className="block font-medium text-fg">Crypto (USDT)</span>
+                    <span className="text-fg-subtle">Network + address</span>
+                  </button>
+                </div>
+
+                {payoutChoice === 'BANK' ? (
+                  <div className="space-y-3.5">
+                    <FormField label="Account holder name" required>
+                      <Input
+                        value={accountHolderName}
+                        onChange={(e) => setAccountHolderName(e.target.value)}
+                        autoComplete="name"
+                      />
+                    </FormField>
+                    <FormField label="Bank name" required>
+                      <Input value={bankName} onChange={(e) => setBankName(e.target.value)} />
+                    </FormField>
+                    <FormField label="Account number" required>
+                      <Input
+                        value={accountNumber}
+                        onChange={(e) => setAccountNumber(e.target.value)}
+                        inputMode="numeric"
+                        autoComplete="off"
+                      />
+                    </FormField>
+                    <FormField label="Confirm account number" required>
+                      <Input
+                        value={confirmAccountNumber}
+                        onChange={(e) => setConfirmAccountNumber(e.target.value)}
+                        inputMode="numeric"
+                        autoComplete="off"
+                      />
+                    </FormField>
+                    <FormField label="IFSC" required>
+                      <Input
+                        value={ifscCode}
+                        onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                        autoComplete="off"
+                      />
+                    </FormField>
+                  </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    <FormField label="Network" required>
+                      <Select
+                        value={usdtNetwork}
+                        onValueChange={(v) => setUsdtNetwork(v as UsdtNetwork)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="TRC20">USDT · TRC20</SelectItem>
+                          <SelectItem value="BEP20">USDT · BEP20</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </FormField>
+                    <FormField label="USDT wallet address" required>
+                      <Input
+                        value={walletAddress}
+                        onChange={(e) => setWalletAddress(e.target.value)}
+                        placeholder="Paste your wallet address"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </FormField>
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="sm:flex-1"
+                    disabled={submitting}
+                    onClick={() => setStep(3)}
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="sm:flex-[2]"
+                    size="lg"
+                    loading={submitting}
                     loadingText={uploadProgress ?? 'Submitting…'}
                   >
                     Submit KYC
@@ -598,7 +807,7 @@ export function OnboardingWizard() {
               </form>
             ) : null}
 
-            {step === 4 ? (
+            {step === 5 ? (
               <div className="space-y-4 text-center">
                 <div className="mx-auto grid size-14 place-items-center rounded-full bg-warning/15 text-warning">
                   <ShieldCheck className="size-7" aria-hidden />

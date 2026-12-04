@@ -28,6 +28,8 @@ import { resolveKycApprover } from './kyc-approver.js'
 import { assessKycRisk } from './risk-engine.js'
 import { virusScanner } from './virus-scan.js'
 import { realKycWhere } from '../demo-investor.js'
+import { withdrawalService } from '../finance/withdrawal.service.js'
+import type { KycSubmitInput } from '../../validators/kyc.validators.js'
 
 const ALLOWED_MIME = new Set([
   'image/jpeg',
@@ -331,7 +333,11 @@ export const kycService = {
     return this.getStatus(userId)
   },
 
-  async submit(userId: string, context: { ip?: string | null; userAgent?: string | null }) {
+  async submit(
+    userId: string,
+    payout: KycSubmitInput,
+    context: { ip?: string | null; userAgent?: string | null },
+  ) {
     const locked = await kycRepository.findActiveLock(userId)
     if (locked) throw forbidden(editLockMessage(locked.status))
 
@@ -346,6 +352,32 @@ export const kycService = {
         throw badRequest(`Missing required document: ${req.type} (${req.side}).`)
       }
     }
+
+    const payoutPayload =
+      payout.payoutChoice === 'BANK'
+        ? {
+            type: 'BANK_TRANSFER' as const,
+            details: {
+              accountHolderName: payout.accountHolderName,
+              bankName: payout.bankName,
+              accountNumber: payout.accountNumber,
+              ifscCode: payout.ifscCode,
+            },
+          }
+        : {
+            type: (payout.network === 'BEP20' ? 'USDT_BEP20' : 'USDT_TRC20') as const,
+            details: {
+              coin: 'USDT',
+              network: payout.network,
+              address: payout.address,
+            },
+          }
+
+    const savedPayout = await withdrawalService.saveOnboardingPayoutMethod(
+      userId,
+      payoutPayload,
+      context,
+    )
 
     const risk = assessKycRisk({
       country: submission.country,
@@ -367,6 +399,8 @@ export const kycService = {
       risk,
       oldStatus: submission.status,
       newStatus: 'SUBMITTED',
+      payoutMethodId: savedPayout.id,
+      payoutType: savedPayout.type,
       ip: context.ip ?? null,
     })
     await appendHistory(submission.id, 'UNDER_REVIEW', userId, 'Moved to under review', {
@@ -390,7 +424,13 @@ export const kycService = {
       action: 'kyc.submit',
       module: 'kyc',
       oldValue: { status: submission.status },
-      newValue: { submissionId: updated.id, status: 'UNDER_REVIEW', risk },
+      newValue: {
+        submissionId: updated.id,
+        status: 'UNDER_REVIEW',
+        risk,
+        payoutMethodId: savedPayout.id,
+        payoutType: savedPayout.type,
+      },
       ip: context.ip,
       userAgent: context.userAgent,
     })

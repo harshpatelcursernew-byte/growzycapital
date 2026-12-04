@@ -12,11 +12,13 @@ import {
   type kycAdminListQuerySchema,
   type kycCompatReviewSchema,
   type kycReviewBodySchema,
+  type kycSubmitSchema,
   type kycUpsertSchema,
 } from '../validators/kyc.validators.js'
 import type { z } from 'zod'
 
 type UpsertBody = z.infer<typeof kycUpsertSchema>
+type SubmitBody = z.infer<typeof kycSubmitSchema>
 type UploadMeta = z.infer<typeof kycUploadMetaSchema>
 type ReviewBody = z.infer<typeof kycReviewBodySchema>
 type CompatReview = z.infer<typeof kycCompatReviewSchema>
@@ -42,11 +44,8 @@ export const kycController = {
   }),
 
   submit: asyncHandler(async (req, res) => {
-    const body = req.body as Partial<UpsertBody>
-    if (body.country && body.dateOfBirth) {
-      await kycService.upsertDraft(req.user!.id, body as UpsertBody, requestContext(req))
-    }
-    const data = await kycService.submit(req.user!.id, requestContext(req))
+    const payout = req.body as SubmitBody
+    const data = await kycService.submit(req.user!.id, payout, requestContext(req))
     sendSuccess(res, data)
   }),
 

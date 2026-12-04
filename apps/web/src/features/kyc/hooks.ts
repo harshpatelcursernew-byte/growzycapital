@@ -69,10 +69,25 @@ export function useUploadKycDocument() {
   })
 }
 
+export type KycSubmitPayoutBody =
+  | {
+      payoutChoice: 'BANK'
+      accountHolderName: string
+      bankName: string
+      accountNumber: string
+      confirmAccountNumber: string
+      ifscCode: string
+    }
+  | {
+      payoutChoice: 'CRYPTO'
+      network: 'TRC20' | 'BEP20'
+      address: string
+    }
+
 export function useSubmitKyc() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: Record<string, unknown> = {}) => kycService.submit(body),
+    mutationFn: (body: KycSubmitPayoutBody) => kycService.submit(body),
     onSuccess: (data: KycProfile) => {
       queryClient.setQueryData(kycQueryKeys.status(), data)
       invalidateKyc(queryClient)
