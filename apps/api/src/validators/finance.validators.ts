@@ -5,7 +5,7 @@ const money = z
   .regex(/^\d+(\.\d{1,8})?$/, 'Amount must be a positive decimal string.')
 
 /** Whole-rupee INR amount (no fractional digits). */
-const inrMoney = z.string().regex(/^\d+$/, 'Optional snapshot amount must be a whole-number integer string.')
+const inrMoney = z.string().regex(/^\d+$/, 'INR amount must be a whole-number integer string.')
 
 export const cursorLimitQuerySchema = z.object({
   cursor: z.string().uuid().optional(),
@@ -16,18 +16,40 @@ export const cursorLimitQuerySchema = z.object({
   to: z.coerce.date().optional(),
 })
 
-export const createDepositSchema = z.object({
-  amount: money,
-  /** Optional INR snapshot from the dual-currency form; server recomputes if omitted. */
-  amountInr: inrMoney.optional(),
-  methodId: z.string().uuid(),
-  userReference: z.string().max(120).optional(),
-  txHash: z.string().max(120).optional(),
-  notes: z.string().max(2000).optional(),
-  /** Method-specific investor fields (UPI ID used, sender bank, etc.). */
-  submissionDetails: z.record(z.string(), z.string().max(240)).optional(),
-  idempotencyKey: z.string().min(8).max(120),
-})
+export const createDepositSchema = z
+  .object({
+    /** USD amount when inputCurrency is USD (default). Optional when depositing in INR. */
+    amount: money.optional(),
+    /** Whole-rupee INR amount when inputCurrency is INR. Server converts to USD via desk rate. */
+    amountInr: inrMoney.optional(),
+    /** When INR, `amountInr` is required and USD is derived server-side. */
+    inputCurrency: z.enum(['USD', 'INR']).optional(),
+    methodId: z.string().uuid(),
+    userReference: z.string().max(120).optional(),
+    txHash: z.string().max(120).optional(),
+    notes: z.string().max(2000).optional(),
+    /** Method-specific investor fields (UPI ID used, sender bank, etc.). */
+    submissionDetails: z.record(z.string(), z.string().max(240)).optional(),
+    idempotencyKey: z.string().min(8).max(120),
+  })
+  .superRefine((data, ctx) => {
+    const currency = data.inputCurrency ?? 'USD'
+    if (currency === 'INR') {
+      if (!data.amountInr) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'INR amount is required.',
+          path: ['amountInr'],
+        })
+      }
+    } else if (!data.amount) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Amount is required.',
+        path: ['amount'],
+      })
+    }
+  })
 
 /** OxaPay crypto gateway deposit — creates PENDING deposit + invoice; no credit. */
 export const createOxapayDepositSchema = z.object({

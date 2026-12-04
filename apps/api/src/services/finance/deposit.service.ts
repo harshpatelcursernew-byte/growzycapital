@@ -13,7 +13,7 @@ import { assertUploadMagicBytes } from '../../utils/upload-magic.js'
 import { badRequest, conflict, forbidden, notFound } from '../../utils/errors.js'
 import { logger } from '../../utils/logger.js'
 import { d, moneyDisplay, moneyString } from '../../utils/money.js'
-import { DEFAULT_USD_INR_RATE, inrStorage, usdToInr } from '../../utils/fx.js'
+import { DEFAULT_USD_INR_RATE, inrStorage, inrToUsd, usdToInr } from '../../utils/fx.js'
 import { settingsService } from '../settings.service.js'
 import { buildDepositProofImageUrl, mapDeposit } from './finance.mappers.js'
 import { mapPaymentMethodDetailed } from './payment-method.mapper.js'
@@ -82,8 +82,9 @@ export const depositService = {
   async create(
     userId: string,
     body: {
-      amount: string
+      amount?: string
       amountInr?: string
+      inputCurrency?: 'USD' | 'INR'
       methodId: string
       userReference?: string
       txHash?: string
@@ -104,35 +105,57 @@ export const depositService = {
       return mapDeposit(existing)
     }
 
-    const amount = d(body.amount)
-    if (!amount.isFinite() || amount.lte(0)) throw badRequest('Invalid deposit amount.')
-
     const method = await prisma.paymentMethod.findFirst({
       where: { id: body.methodId, isActive: true, deletedAt: null },
     })
     if (!method) throw badRequest('Payment method is unavailable.')
 
+    const inputCurrency = body.inputCurrency === 'INR' ? 'INR' : 'USD'
+    if (inputCurrency === 'INR' && method.type !== 'BANK_TRANSFER') {
+      throw badRequest('INR deposits require a bank transfer method.')
+    }
+    if (method.type === 'BANK_TRANSFER') {
+      const utr = body.userReference?.trim()
+      if (!utr) throw badRequest('Transaction / UTR number is required for bank deposits.')
+    }
+
     const platform = await settingsService.getOrInitPlatformSettings()
+    const rate = d(platform.usdInrRate ?? DEFAULT_USD_INR_RATE)
+    if (!rate.isFinite() || rate.lte(0)) throw badRequest('Deposit exchange rate is not configured.')
+
+    let amount = d(0)
+    let amountInr = d(0)
+    if (inputCurrency === 'INR') {
+      // Investor enters INR; convert to USD with desk rate. Never trust a client USD amount here.
+      amountInr = d(body.amountInr ?? '0')
+      if (!amountInr.isFinite() || amountInr.lte(0) || !amountInr.isInteger()) {
+        throw badRequest('INR amount must be a positive whole number.')
+      }
+      amount = inrToUsd(amountInr, rate)
+      if (!amount.isFinite() || amount.lte(0)) throw badRequest('Converted USD amount is invalid.')
+    } else {
+      amount = d(body.amount ?? '0')
+      if (!amount.isFinite() || amount.lte(0)) throw badRequest('Invalid deposit amount.')
+      // Always derive INR server-side — never trust client amountInr (forgery / rate tampering).
+      amountInr = usdToInr(amount, rate)
+      if (!amountInr.isFinite() || amountInr.lte(0)) throw badRequest('Invalid amount.')
+    }
+
     const platformMin = d(platform.minDeposit)
     const platformMax = d(platform.maxDeposit)
     const minAmount = platformMin.isFinite() && platformMin.gt(0) ? platformMin : d('0.01')
     const maxAmount = platformMax.isFinite() && platformMax.gt(0) ? platformMax : d('100000')
     if (amount.lt(minAmount)) {
-      throw badRequest(`Minimum deposit is ${moneyDisplay(minAmount)}.`)
+      throw badRequest(`Minimum deposit is ${moneyDisplay(minAmount)} USDT.`)
     }
     if (amount.gt(maxAmount)) {
-      throw badRequest(`Maximum deposit is ${moneyDisplay(maxAmount)}.`)
+      throw badRequest(`Maximum deposit is ${moneyDisplay(maxAmount)} USDT.`)
     }
 
     if (body.txHash) {
       const dupHash = await prisma.deposit.findUnique({ where: { txHash: body.txHash } })
       if (dupHash) throw conflict('This transaction hash was already used.')
     }
-
-    const rate = d(platform.usdInrRate ?? DEFAULT_USD_INR_RATE)
-    // Always derive INR server-side — never trust client amountInr (forgery / rate tampering).
-    const amountInr = usdToInr(amount, rate)
-    if (!amountInr.isFinite() || amountInr.lte(0)) throw badRequest('Invalid amount.')
 
     const fee = amount.mul(d(method.feePct)).div(100)
     const wallet = await ledgerService.getInvestmentWallet(userId)
@@ -145,6 +168,11 @@ export const depositService = {
           clientIp: context.ip ?? '',
           userAgent: context.userAgent ?? '',
           submittedAt: new Date().toISOString(),
+          inputCurrency,
+          rail: method.type === 'BANK_TRANSFER' ? 'INR' : 'USD',
+          gateway:
+            (body.submissionDetails?.gateway as string | undefined) ||
+            (method.type === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'MANUAL'),
           usdInrRate: rate.toFixed(8),
           depositUsd: moneyDisplay(amount),
           depositInr: amountInr.toFixed(0),

@@ -5,8 +5,11 @@ import { env } from '@/lib/env'
 import { ensureCsrfToken } from '@/lib/csrf'
 
 export type CreateDepositBody = {
-  amount: string
+  /** USD amount when inputCurrency is USD (default). */
+  amount?: string
+  /** Whole-rupee INR when inputCurrency is INR; server converts to USD. */
   amountInr?: string
+  inputCurrency?: 'USD' | 'INR'
   methodId: string
   userReference?: string
   txHash?: string
